@@ -5757,6 +5757,7 @@ class TestProvisioning:
         assert self.mock_dmi_read_dmi_data.mock_calls == [
             mock.call("chassis-asset-tag"),
             mock.call("system-uuid"),
+            mock.call("chassis-asset-tag"),
         ]
         assert (
             self.azure_ds.metadata["instance-id"]
