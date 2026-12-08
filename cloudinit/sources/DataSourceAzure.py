@@ -32,7 +32,7 @@ from cloudinit.net.dhcp import (
 )
 from cloudinit.net.ephemeral import EphemeralDHCPv4, EphemeralIPv4Network
 from cloudinit.reporting import events
-from cloudinit.sources.azure import certs, errors, identity, imds, kvp
+from cloudinit.sources.azure import certs, cvm, errors, identity, imds, kvp
 from cloudinit.sources.helpers import netlink
 from cloudinit.sources.helpers.azure import (
     DEFAULT_WIRESERVER_ENDPOINT,
@@ -300,6 +300,8 @@ BUILTIN_DS_CONFIG = {
     "experimental_fail_on_missing_customdata": False,
     "apply_network_config_set_name": True,  # Use set-name for NICs
     "experimental_skip_ready_report": False,  # Skip final ready report
+    "require_azure_cvm_secrets_provisioning": False,
+    "require_azure_protected_secrets_tool": False,
 }
 
 BUILTIN_CLOUD_EPHEMERAL_DISK_CONFIG = {
@@ -353,6 +355,7 @@ class DataSourceAzure(sources.DataSource):
         self._system_uuid: Optional[str] = None
         self._vm_id: Optional[str] = None
         self._wireserver_endpoint = DEFAULT_WIRESERVER_ENDPOINT
+        self._secrets_provisioning_enabled = False
 
     def _unpickle(self, ci_pkl_version: int) -> None:
         super()._unpickle(ci_pkl_version)
@@ -367,11 +370,14 @@ class DataSourceAzure(sources.DataSource):
         self._system_uuid = None
         self._vm_id = None
         self._wireserver_endpoint = DEFAULT_WIRESERVER_ENDPOINT
+        self._secrets_provisioning_enabled = False
         for key in (
             "apply_network_config_for_secondary_ips",
             "experimental_fail_on_missing_customdata",
             "apply_network_config_set_name",
             "experimental_skip_ready_report",
+            "require_azure_cvm_secrets_provisioning",
+            "require_azure_protected_secrets_tool",
         ):
             self.ds_cfg.setdefault(key, BUILTIN_DS_CONFIG[key])
 
@@ -650,6 +656,48 @@ class DataSourceAzure(sources.DataSource):
                 self._report_failure(reportable_error)
 
     @azure_ds_telemetry_reporter
+    def _determine_secrets_provisioning(self) -> bool:
+        """Select v1 for confirmed CVMs whose tool reports it enabled.
+
+        Requirement flags control failure handling, not path selection.
+        A definite non-CVM always uses normal provisioning.
+        """
+        require_cvm = self.ds_cfg["require_azure_cvm_secrets_provisioning"]
+        require_tool = self.ds_cfg["require_azure_protected_secrets_tool"]
+        try:
+            detected_cvm = cvm.is_cvm()
+        except cvm.CvmDetectionError as error:
+            LOG.warning("Unable to determine CVM isolation: %s", error)
+            if require_cvm or require_tool:
+                raise errors.ReportableErrorRequiredSecretsToolNotFound(
+                    require_azure_cvm_secrets_provisioning=require_cvm,
+                    require_azure_protected_secrets_tool=require_tool,
+                    is_cvm=None,
+                ) from error
+            return False
+
+        if not detected_cvm:
+            return False
+
+        if not cvm.is_tool_present():
+            if require_cvm or require_tool:
+                raise errors.ReportableErrorRequiredSecretsToolNotFound(
+                    require_azure_cvm_secrets_provisioning=require_cvm,
+                    require_azure_protected_secrets_tool=require_tool,
+                    is_cvm=True,
+                )
+            LOG.debug("Secrets tool absent; using normal provisioning")
+            return False
+
+        if not cvm.is_secrets_provisioning_enabled():
+            if require_cvm:
+                raise errors.ReportableErrorSecretsProvisioningNotEnabled()
+            return False
+
+        LOG.info("Secrets provisioning enabled (v1)")
+        return True
+
+    @azure_ds_telemetry_reporter
     def crawl_metadata(self):
         """Walk all instance metadata sources returning a dict on success.
 
@@ -657,6 +705,9 @@ class DataSourceAzure(sources.DataSource):
         @raise: InvalidMetaDataException when the expected metadata service is
             unavailable, broken or disabled.
         """
+        self._secrets_provisioning_enabled = (
+            self._determine_secrets_provisioning()
+        )
         self._query_vm_id()
         report_diagnostic_event(
             "Azure VM ID: %s System UUID: %s"

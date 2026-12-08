@@ -88,6 +88,28 @@ An example configuration with the default values is provided below:
        disk_aliases:
          ephemeral0: /dev/disk/cloud/azure_resource
 
+Confidential VM requirements
+---------------------------
+
+The following system configuration options are booleans, defaulting to
+``false``:
+
+* ``require_azure_cvm_secrets_provisioning`` requires secrets provisioning
+  on confirmed Confidential VMs (CVMs). An undetermined CVM status or a
+  confirmed CVM without ``azure-protected-secrets-tool`` fails provisioning.
+  If the tool is present but reports secrets provisioning disabled,
+  provisioning also fails.
+* ``require_azure_protected_secrets_tool`` makes undetermined CVM status or
+  a missing tool on a confirmed CVM fatal. It does not require the tool to
+  report secrets provisioning enabled.
+
+A definite non-CVM always provisions normally, regardless of either flag.
+On a confirmed CVM with the tool installed, enabled secrets provisioning
+selects the v1 path regardless of either flag. Other outcomes provision
+normally unless required by the flags above. These checks occur before OVF
+configuration is read, so set the options in system configuration rather
+than the OVF ``dscfg`` entry.
+
 
 User-data
 =========

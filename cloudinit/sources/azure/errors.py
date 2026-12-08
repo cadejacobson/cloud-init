@@ -252,6 +252,43 @@ class ReportableErrorUnhandledException(ReportableError):
         self.supporting_data["traceback_base64"] = trace_base64
 
 
+class ReportableErrorRequiredSecretsToolNotFound(ReportableError):
+    def __init__(
+        self,
+        *,
+        require_azure_cvm_secrets_provisioning: bool,
+        require_azure_protected_secrets_tool: bool,
+        is_cvm: Optional[bool],
+    ) -> None:
+        super().__init__("required azure-protected-secrets-tool not found")
+        self.supporting_data.update(
+            require_azure_cvm_secrets_provisioning=(
+                require_azure_cvm_secrets_provisioning
+            ),
+            require_azure_protected_secrets_tool=(
+                require_azure_protected_secrets_tool
+            ),
+            is_cvm=is_cvm,
+        )
+
+
+class ReportableErrorSecretsProvisioningNotEnabled(ReportableError):
+    def __init__(self) -> None:
+        super().__init__(
+            "required CVM secrets provisioning but it is not enabled"
+        )
+
+
+class ReportableErrorSecretsTool(ReportableError):
+    def __init__(
+        self, *, command: str, exception: subp.ProcessExecutionError
+    ) -> None:
+        super().__init__("azure-protected-secrets-tool %s failed" % command)
+        self.supporting_data["command"] = command
+        self.supporting_data["exit_code"] = exception.exit_code
+        self.supporting_data["stderr"] = exception.stderr
+
+
 class ReportableErrorProxyAgentNotFound(ReportableError):
     def __init__(self) -> None:
         super().__init__("azure-proxy-agent not found")

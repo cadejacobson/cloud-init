@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 
 from cloudinit import subp
-from cloudinit.sources.azure import cvm
+from cloudinit.sources.azure import cvm, errors
 
 _VENDOR_LEAF = 0x40000000
 _ISOLATION_LEAF = 0x4000000C
@@ -194,3 +194,32 @@ class TestIsCvm:
             mock.call(["modprobe", "cpuid"]),
             mock.call(["azure-protected-secrets-tool", "is-cvm"]),
         ]
+
+
+class TestSecretsProvisioningTool:
+    @pytest.mark.parametrize("exit_code", [0, 1, 2, None])
+    def test_enabled(self, exit_code, mock_subp):
+        if exit_code != 0:
+            mock_subp.side_effect = subp.ProcessExecutionError(
+                exit_code=exit_code,
+                stdout="private-output",
+                stderr="tool failed",
+            )
+        if exit_code in (0, 1):
+            assert cvm.is_secrets_provisioning_enabled() is (exit_code == 0)
+        else:
+            with pytest.raises(errors.ReportableErrorSecretsTool) as exc_info:
+                cvm.is_secrets_provisioning_enabled()
+            assert exc_info.value.supporting_data["exit_code"] == (
+                mock_subp.side_effect.exit_code
+            )
+            assert "stdout" not in exc_info.value.supporting_data
+
+        mock_subp.assert_called_once_with(
+            [cvm.SECRETS_TOOL, "is-secrets-provisioning-enabled"]
+        )
+
+    @pytest.mark.parametrize("path", [None, "/usr/bin/secrets-tool"])
+    def test_tool_present(self, path):
+        with mock.patch.object(cvm.subp, "which", return_value=path):
+            assert cvm.is_tool_present() is (path is not None)
