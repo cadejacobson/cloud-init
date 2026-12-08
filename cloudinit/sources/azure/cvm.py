@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Microsoft Corporation.
 #
 # This file is part of cloud-init. See LICENSE file for license information.
-"""Azure Confidential VM detection, not yet wired into the datasource.
+"""Azure Confidential VM detection.
 
 Prefer the Hyper-V isolation type from /dev/cpu/0/cpuid, falling back to
 azure-protected-secrets-tool only when the device cannot be read. AMD SEV-SNP

@@ -32,7 +32,7 @@ from cloudinit.net.dhcp import (
 )
 from cloudinit.net.ephemeral import EphemeralDHCPv4, EphemeralIPv4Network
 from cloudinit.reporting import events
-from cloudinit.sources.azure import certs, errors, identity, imds, kvp
+from cloudinit.sources.azure import certs, cvm, errors, identity, imds, kvp
 from cloudinit.sources.helpers import netlink
 from cloudinit.sources.helpers.azure import (
     DEFAULT_WIRESERVER_ENDPOINT,
@@ -973,6 +973,15 @@ class DataSourceAzure(sources.DataSource):
         @return: True on success, False on error, invalid or disabled
             datasource.
         """
+        try:
+            LOG.info("Azure CVM detection result: %s", cvm.is_cvm())
+        except cvm.CvmDetectionError as error:
+            LOG.warning(
+                "Azure CVM detection undetermined; continuing normal "
+                "provisioning: %s",
+                error,
+            )
+
         try:
             get_boot_telemetry()
         except Exception as e:
