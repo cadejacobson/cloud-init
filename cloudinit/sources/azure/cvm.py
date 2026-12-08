@@ -122,3 +122,23 @@ def is_secrets_provisioning_enabled() -> bool:
             command=command, exception=error
         ) from error
     return True
+
+
+def unprotect_secret(field: str, token: str) -> str:
+    """Decrypt an OVF field using policy 0 (signature and encryption).
+
+    The token is passed on stdin; the returned plaintext must not be logged.
+
+    :raises errors.ReportableErrorSecretDecryptionFailure: on tool failure.
+    """
+    try:
+        result = subp.subp(
+            [SECRETS_TOOL, "unprotect-secret", "--policy", "0"], data=token
+        )
+    except subp.ProcessExecutionError as error:
+        # Suppress the subprocess traceback, which could expose stdout.
+        raise errors.ReportableErrorSecretDecryptionFailure(
+            field=field, exception=error
+        ) from None
+    LOG.debug("Successfully unprotected field %s", field)
+    return result.stdout
