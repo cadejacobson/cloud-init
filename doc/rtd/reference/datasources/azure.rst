@@ -89,7 +89,7 @@ An example configuration with the default values is provided below:
          ephemeral0: /dev/disk/cloud/azure_resource
 
 Confidential VM requirements
----------------------------
+----------------------------
 
 The following system configuration options are booleans, defaulting to
 ``false``:
@@ -123,6 +123,11 @@ on every path. On HTTP 400, normal provisioning retries API version
 ``2021-08-01`` without the extended query parameter. The v1 secrets path
 requires the extended API and fails instead of falling back. Its response
 bytes are preserved alongside the parsed metadata for signature validation.
+
+On the v1 path, cloud-init pipes those exact bytes to
+``azure-protected-secrets-tool validate-imds-metadata`` before applying the
+metadata. Failed validation or unavailable metadata stops provisioning;
+there is no fallback to unsigned metadata, including on reboot.
 
 
 User-data

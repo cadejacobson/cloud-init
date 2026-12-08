@@ -801,6 +801,9 @@ class DataSourceAzure(sources.DataSource):
 
             imds_md = self.get_metadata_from_imds(report_failure=True)
 
+        if self._secrets_provisioning_enabled and not imds_md:
+            raise errors.ReportableErrorImdsMetadataValidationFailure()
+
         if not imds_md and self.seed is None:
             msg = "No OVF or IMDS available"
             report_diagnostic_event(msg)
@@ -979,11 +982,12 @@ class DataSourceAzure(sources.DataSource):
         error_report: Optional[errors.ReportableError] = None
         try:
             if self._secrets_provisioning_enabled:
-                _raw, metadata = imds.fetch_metadata_and_raw_with_api_fallback(
+                raw, metadata = imds.fetch_metadata_and_raw_with_api_fallback(
                     max_connection_errors=max_connection_errors,
                     retry_deadline=retry_deadline,
                     fallback_on_400=False,
                 )
+                cvm.validate_imds_metadata(raw)
                 return metadata
             return imds.fetch_metadata_with_api_fallback(
                 max_connection_errors=max_connection_errors,

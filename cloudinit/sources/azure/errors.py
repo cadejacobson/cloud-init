@@ -305,6 +305,16 @@ class ReportableErrorSecretDecryptionFailure(ReportableError):
         self.supporting_data["stderr"] = exception.stderr
 
 
+class ReportableErrorImdsMetadataValidationFailure(ReportableError):
+    def __init__(
+        self, *, exception: Optional[subp.ProcessExecutionError] = None
+    ) -> None:
+        super().__init__("failure to validate IMDS metadata")
+        if exception is not None:
+            self.supporting_data["exit_code"] = exception.exit_code
+            self.supporting_data["stderr"] = exception.stderr
+
+
 class ReportableErrorProxyAgentNotFound(ReportableError):
     def __init__(self) -> None:
         super().__init__("azure-proxy-agent not found")

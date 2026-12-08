@@ -1698,6 +1698,7 @@ scbus-1 on xpt0 bus 0
     def test_secrets_provisioning_cache_survives_reboot(
         self, get_ds, mocker, waagent_d, userdata
     ):
+        validate = mocker.patch.object(cvm, "validate_imds_metadata")
         mocker.patch.object(
             imds,
             "fetch_metadata_and_raw_with_api_fallback",
@@ -1740,6 +1741,35 @@ scbus-1 on xpt0 bus 0
         cached = Path(waagent_d, "ovf-env.xml").read_text()
         assert "encrypted-token" not in cached
         assert "x" * 555 not in cached
+        assert validate.call_args_list == [
+            mock.call(json.dumps(NETWORK_METADATA).encode()),
+            mock.call(json.dumps(NETWORK_METADATA).encode()),
+        ]
+
+    def test_v1_requires_metadata_even_with_ovf(self, get_ds, mocker):
+        mocker.patch.object(
+            dsaz.DataSourceAzure,
+            "_determine_secrets_provisioning",
+            return_value=True,
+        )
+        mocker.patch.object(
+            dsaz.DataSourceAzure,
+            "_is_ephemeral_networking_up",
+            return_value=False,
+        )
+        dsrc = get_ds(
+            {
+                "ovfcontent": construct_ovf_env(),
+                "sys_cfg": {},
+            }
+        )
+        report = mocker.patch.object(dsrc, "_report_failure")
+
+        assert dsrc.get_data() is False
+        assert isinstance(
+            report.call_args[0][0],
+            errors.ReportableErrorImdsMetadataValidationFailure,
+        )
 
     @pytest.mark.parametrize("field", ["customData", "adminPassword"])
     def test_get_data_reports_decryption_failure(self, get_ds, mocker, field):
@@ -5954,6 +5984,7 @@ class TestGetMetadataFromImds:
         normal_fetch = mocker.patch.object(
             imds, "fetch_metadata_with_api_fallback"
         )
+        validate = mocker.patch.object(cvm, "validate_imds_metadata")
 
         assert azure_ds.get_metadata_from_imds(True) == {"compute": {}}
 
@@ -5963,6 +5994,45 @@ class TestGetMetadataFromImds:
             fallback_on_400=False,
         )
         normal_fetch.assert_not_called()
+        validate.assert_called_once_with(raw)
+
+    def test_invalid_signature_is_fatal(self, azure_ds, mocker):
+        azure_ds._secrets_provisioning_enabled = True
+        raw = b'{\n "compute": {}, "SignatureInfo": {} \n}'
+        mocker.patch.object(
+            imds,
+            "fetch_metadata_and_raw_with_api_fallback",
+            return_value=(raw, {"compute": {}, "SignatureInfo": {}}),
+        )
+        normal_fetch = mocker.patch.object(
+            imds, "fetch_metadata_with_api_fallback"
+        )
+        error = errors.ReportableErrorImdsMetadataValidationFailure(
+            exception=subp.ProcessExecutionError(exit_code=1)
+        )
+        validate = mocker.patch.object(
+            cvm, "validate_imds_metadata", side_effect=error
+        )
+
+        with pytest.raises(
+            errors.ReportableErrorImdsMetadataValidationFailure
+        ) as exc_info:
+            azure_ds.get_metadata_from_imds(True)
+
+        assert exc_info.value is error
+        validate.assert_called_once_with(raw)
+        normal_fetch.assert_not_called()
+
+    def test_normal_path_does_not_validate(
+        self, azure_ds, mocker, mock_imds_fetch_metadata_with_api_fallback
+    ):
+        metadata = {"compute": {}}
+        mock_imds_fetch_metadata_with_api_fallback.return_value = metadata
+        validate = mocker.patch.object(cvm, "validate_imds_metadata")
+
+        assert azure_ds.get_metadata_from_imds(True) == metadata
+
+        validate.assert_not_called()
 
     @pytest.mark.parametrize(
         "exception,error_type",
