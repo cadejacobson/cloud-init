@@ -27,6 +27,16 @@ to the instance. ``Cloud-init`` uses the IMDS for:
   support environments where IMDS is not available then we must continue to
   all for keys from OVF[?]
 
+SSH public keys from IMDS may be OpenSSH keys, RFC 4716 (SSH2) public key
+files, or X.509 certificates in PEM or base64 DER format. RFC 4716 keys are
+imported with ``ssh-keygen``; RSA and ECDSA certificates are converted to
+OpenSSH keys. Plain OpenSSH Ed25519 keys work, but Ed25519 X.509
+certificates are not supported. Embedded CRLF sequences in OpenSSH keys
+are removed without marking provisioning as degraded. If any IMDS key
+cannot be used, cloud-init attempts OVF/Wireserver fallback for the entire
+key list. An unsupported certificate there may prevent any keys from
+being installed.
+
 Configuration
 =============
 
