@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Microsoft Corporation.
 #
 # This file is part of cloud-init. See LICENSE file for license information.
-"""Azure Confidential VM detection, not yet wired into the datasource.
+"""Azure Confidential VM detection and secrets provisioning checks.
 
 Prefer the Hyper-V isolation type from /dev/cpu/0/cpuid, falling back to
 azure-protected-secrets-tool only when the device cannot be read. AMD SEV-SNP
@@ -14,6 +14,7 @@ import struct
 from typing import Tuple
 
 from cloudinit import subp
+from cloudinit.sources.azure import errors
 
 LOG = logging.getLogger(__name__)
 
@@ -98,3 +99,26 @@ def is_cvm() -> bool:
         LOG.debug("Native CVM detection undetermined, trying tool: %s", error)
 
     return _is_cvm_tool()
+
+
+def is_tool_present() -> bool:
+    """Return whether azure-protected-secrets-tool is available on PATH."""
+    return subp.which(SECRETS_TOOL) is not None
+
+
+def is_secrets_provisioning_enabled() -> bool:
+    """Return whether the tool reports secrets provisioning enabled (v1).
+
+    :raises errors.ReportableErrorSecretsTool: if the tool cannot run or
+        exits with a code other than 0 (enabled) or 1 (disabled).
+    """
+    command = "is-secrets-provisioning-enabled"
+    try:
+        subp.subp([SECRETS_TOOL, command])
+    except subp.ProcessExecutionError as error:
+        if error.exit_code == 1:
+            return False
+        raise errors.ReportableErrorSecretsTool(
+            command=command, exception=error
+        ) from error
+    return True

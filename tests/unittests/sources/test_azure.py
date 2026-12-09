@@ -18,7 +18,7 @@ from cloudinit.atomic_helper import b64e, json_dumps
 from cloudinit.net import dhcp, ephemeral
 from cloudinit.sources import UNSET
 from cloudinit.sources import DataSourceAzure as dsaz
-from cloudinit.sources.azure import certs, errors, identity, imds
+from cloudinit.sources.azure import certs, cvm, errors, identity, imds
 from cloudinit.sources.helpers import netlink
 from cloudinit.util import (
     MountFailedError,
@@ -36,6 +36,91 @@ from tests.unittests.helpers import (
 )
 
 MOCKPATH = "cloudinit.sources.DataSourceAzure."
+
+
+@pytest.fixture(autouse=True)
+def mock_cvm_is_cvm():
+    with mock.patch.object(cvm, "is_cvm", return_value=False) as m:
+        yield m
+
+
+class TestSecretsProvisioningGate:
+    @pytest.mark.parametrize("require_cvm", [False, True])
+    @pytest.mark.parametrize("require_tool", [False, True])
+    @pytest.mark.parametrize("detected", [False, True, None])
+    @pytest.mark.parametrize("tool_present", [False, True])
+    @pytest.mark.parametrize("enabled", [False, True])
+    def test_gate(
+        self,
+        azure_ds,
+        mock_cvm_is_cvm,
+        mocker,
+        require_cvm,
+        require_tool,
+        detected,
+        tool_present,
+        enabled,
+    ):
+        azure_ds.ds_cfg.update(
+            require_azure_cvm_secrets_provisioning=require_cvm,
+            require_azure_protected_secrets_tool=require_tool,
+        )
+        if detected is None:
+            mock_cvm_is_cvm.side_effect = cvm.CvmDetectionError("unknown")
+        else:
+            mock_cvm_is_cvm.return_value = detected
+        present = mocker.patch.object(
+            cvm, "is_tool_present", return_value=tool_present
+        )
+        check_enabled = mocker.patch.object(
+            cvm, "is_secrets_provisioning_enabled", return_value=enabled
+        )
+        missing_required = (
+            detected is None or (detected and not tool_present)
+        ) and (require_cvm or require_tool)
+        if missing_required:
+            with pytest.raises(
+                errors.ReportableErrorRequiredSecretsToolNotFound
+            ) as exc_info:
+                azure_ds._determine_secrets_provisioning()
+            assert exc_info.value.reason == (
+                "required azure-protected-secrets-tool not found"
+            )
+            assert exc_info.value.supporting_data["is_cvm"] is detected
+        elif detected and tool_present and not enabled and require_cvm:
+            with pytest.raises(
+                errors.ReportableErrorSecretsProvisioningNotEnabled
+            ) as exc_info:
+                azure_ds._determine_secrets_provisioning()
+            assert exc_info.value.reason == (
+                "required CVM secrets provisioning but it is not enabled"
+            )
+        else:
+            assert azure_ds._determine_secrets_provisioning() is bool(
+                detected and tool_present and enabled
+            )
+
+        mock_cvm_is_cvm.assert_called_once_with()
+        assert present.call_count == (1 if detected else 0)
+        assert check_enabled.call_count == (
+            1 if detected and tool_present else 0
+        )
+
+    def test_tool_error_is_fatal(self, azure_ds, mock_cvm_is_cvm, mocker):
+        mock_cvm_is_cvm.return_value = True
+        mocker.patch.object(cvm, "is_tool_present", return_value=True)
+        error = errors.ReportableErrorSecretsTool(
+            command="is-secrets-provisioning-enabled",
+            exception=subp.ProcessExecutionError(exit_code=2),
+        )
+        mocker.patch.object(
+            cvm, "is_secrets_provisioning_enabled", side_effect=error
+        )
+
+        with pytest.raises(errors.ReportableErrorSecretsTool) as exc_info:
+            azure_ds._determine_secrets_provisioning()
+
+        assert exc_info.value is error
 
 
 @pytest.fixture
@@ -2332,6 +2417,45 @@ scbus-1 on xpt0 bus 0
         ret = dsrc.get_data()
         self.assertTrue(ret)
         self.assertEqual(dsrc.userdata_raw, userdataOVF.encode("utf-8"))
+
+
+class TestAzureDemoDataSource:
+    @pytest.fixture
+    def get_ds(self):
+        """Reuse the 24.3.1 datasource harness for ported pytest cases."""
+        self.harness = TestAzureDataSource()
+        self.harness.with_logs = False
+        active_subp = subp.subp
+        self.harness.setUp()
+        subp.subp = active_subp
+        try:
+            yield self.harness._get_ds
+        finally:
+            self.harness.tearDown()
+            self.harness.doCleanups()
+            subp.subp = active_subp
+
+    def test_get_data_reports_required_tool_missing(
+        self, get_ds, mock_cvm_is_cvm
+    ):
+        dsrc = get_ds(
+            {
+                "ovfcontent": construct_ovf_env(),
+                "sys_cfg": {
+                    "datasource": {
+                        "Azure": {
+                            "require_azure_cvm_secrets_provisioning": True,
+                        }
+                    }
+                },
+            }
+        )
+        mock_cvm_is_cvm.side_effect = cvm.CvmDetectionError("unknown")
+
+        assert dsrc.get_data() is False
+        assert "required azure-protected-secrets-tool not found" in str(
+            self.harness.m_report_failure_to_fabric.call_args
+        )
 
 
 class TestLoadAzureDsDir(CiTestCase):
