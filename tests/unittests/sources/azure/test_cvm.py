@@ -253,3 +253,30 @@ class TestUnprotectSecret:
         assert "stdout" not in exc_info.value.supporting_data
         assert "plaintext" not in str(exc_info.value)
         assert exc_info.value.__suppress_context__
+
+
+class TestValidateImdsMetadata:
+    def test_pipes_exact_bytes(self, mock_subp):
+        raw = b'{\n "compute": {}, "SignatureInfo": {} \n}'
+
+        cvm.validate_imds_metadata(raw)
+
+        mock_subp.assert_called_once_with(
+            [cvm.SECRETS_TOOL, "validate-imds-metadata"], data=raw
+        )
+
+    @pytest.mark.parametrize("exit_code", [1, 2, None])
+    def test_tool_failure(self, mock_subp, exit_code):
+        mock_subp.side_effect = subp.ProcessExecutionError(
+            exit_code=exit_code, stdout="private", stderr="invalid signature"
+        )
+
+        with pytest.raises(
+            errors.ReportableErrorImdsMetadataValidationFailure
+        ) as exc_info:
+            cvm.validate_imds_metadata(b'{"compute": {}}')
+
+        assert exc_info.value.reason == "failure to validate IMDS metadata"
+        assert exc_info.value.supporting_data["stderr"] == "invalid signature"
+        assert "stdout" not in exc_info.value.supporting_data
+        assert exc_info.value.__suppress_context__

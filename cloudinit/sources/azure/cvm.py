@@ -142,3 +142,17 @@ def unprotect_secret(field: str, token: str) -> str:
         ) from None
     LOG.debug("Successfully unprotected field %s", field)
     return result.stdout
+
+
+def validate_imds_metadata(metadata: bytes) -> None:
+    """Validate the exact signed IMDS response before applying metadata.
+
+    :raises errors.ReportableErrorImdsMetadataValidationFailure: if the tool
+        cannot run or returns a nonzero exit code.
+    """
+    try:
+        subp.subp([SECRETS_TOOL, "validate-imds-metadata"], data=metadata)
+    except subp.ProcessExecutionError as error:
+        raise errors.ReportableErrorImdsMetadataValidationFailure(
+            exception=error
+        ) from None
