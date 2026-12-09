@@ -904,16 +904,29 @@ class DataSourceAzure(sources.DataSource):
         error_string: Optional[str] = None
         error_report: Optional[errors.ReportableError] = None
         try:
+            if self._secrets_provisioning_enabled:
+                _raw, metadata = imds.fetch_metadata_and_raw_with_api_fallback(
+                    max_connection_errors=max_connection_errors,
+                    retry_deadline=retry_deadline,
+                    fallback_on_400=False,
+                )
+                return metadata
             return imds.fetch_metadata_with_api_fallback(
                 max_connection_errors=max_connection_errors,
                 retry_deadline=retry_deadline,
             )
         except UrlError as error:
+            if self._secrets_provisioning_enabled and error.code == 400:
+                raise errors.ReportableErrorUnsupportedImdsApiVersion(
+                    api_version=imds.IMDS_API_VERSION
+                ) from error
             error_string = str(error)
             duration = monotonic() - start_time
             error_report = errors.ReportableErrorImdsUrlError(
                 exception=error, duration=duration
             )
+            if self._secrets_provisioning_enabled:
+                raise error_report from error
 
             # As a temporary workaround to support Azure Stack implementations
             # which may not enable IMDS, don't report connection errors to
@@ -927,6 +940,8 @@ class DataSourceAzure(sources.DataSource):
             error_report = errors.ReportableErrorImdsMetadataParsingException(
                 exception=error
             )
+            if self._secrets_provisioning_enabled:
+                raise error_report from error
 
         self._report_failure(error_report, host_only=not report_failure)
         report_diagnostic_event(

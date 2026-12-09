@@ -101,6 +101,12 @@ not exceed 72 characters, just as on the normal provisioning path.
 Cached OVF contains base64-encoded plaintext CustomData and a redacted
 password; cached fields are not decrypted again on reboot.
 
+IMDS requests first use API version ``2026-06-23`` with ``extended=true``
+on every path. On HTTP 400, normal provisioning retries API version
+``2021-08-01`` without the extended query parameter. The v1 secrets path
+requires the extended API and fails instead of falling back. Its response
+bytes are preserved alongside the parsed metadata for signature validation.
+
 
 User data
 =========

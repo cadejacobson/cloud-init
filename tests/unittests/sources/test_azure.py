@@ -2466,6 +2466,14 @@ class TestAzureDemoDataSource:
         self, get_ds, mocker, waagent_d, userdata
     ):
         mocker.patch.object(
+            imds,
+            "fetch_metadata_and_raw_with_api_fallback",
+            return_value=(
+                json.dumps(NETWORK_METADATA).encode(),
+                NETWORK_METADATA,
+            ),
+        )
+        mocker.patch.object(
             dsaz.DataSourceAzure,
             "_determine_secrets_provisioning",
             return_value=True,
@@ -3986,7 +3994,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 timeout=30,
                 headers_cb=imds.headers_cb,
                 exception_cb=mock.ANY,
@@ -4071,7 +4079,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 timeout=30,
                 headers_cb=imds.headers_cb,
                 exception_cb=mock.ANY,
@@ -4161,7 +4169,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 timeout=30,
                 headers_cb=imds.headers_cb,
                 exception_cb=mock.ANY,
@@ -4235,7 +4243,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4253,7 +4261,7 @@ class TestProvisioning:
             ),
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4304,7 +4312,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4322,7 +4330,7 @@ class TestProvisioning:
             ),
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4431,7 +4439,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4449,7 +4457,7 @@ class TestProvisioning:
             ),
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4555,7 +4563,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4573,7 +4581,7 @@ class TestProvisioning:
             ),
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4691,7 +4699,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4709,7 +4717,7 @@ class TestProvisioning:
             ),
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4849,7 +4857,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4867,7 +4875,7 @@ class TestProvisioning:
             ),
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4961,7 +4969,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -4979,7 +4987,7 @@ class TestProvisioning:
             ),
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -5087,7 +5095,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 exception_cb=mock.ANY,
                 headers_cb=imds.headers_cb,
                 infinite=True,
@@ -5150,7 +5158,7 @@ class TestProvisioning:
         assert self.mock_readurl.mock_calls == [
             mock.call(
                 "http://169.254.169.254/metadata/instance?"
-                "api-version=2021-08-01&extended=true",
+                "api-version=2026-06-23&extended=true",
                 timeout=30,
                 headers_cb=imds.headers_cb,
                 exception_cb=mock.ANY,
@@ -5241,6 +5249,65 @@ class TestCheckAzureProxyAgent:
 
 
 class TestGetMetadataFromImds:
+    def test_v1_uses_raw_interface_without_fallback(self, azure_ds, mocker):
+        azure_ds._secrets_provisioning_enabled = True
+        raw = b'{"compute": {}}'
+        fetch = mocker.patch.object(
+            imds,
+            "fetch_metadata_and_raw_with_api_fallback",
+            return_value=(raw, {"compute": {}}),
+        )
+        normal_fetch = mocker.patch.object(
+            imds, "fetch_metadata_with_api_fallback"
+        )
+
+        assert azure_ds.get_metadata_from_imds(True) == {"compute": {}}
+
+        fetch.assert_called_once_with(
+            max_connection_errors=11,
+            retry_deadline=mock.ANY,
+            fallback_on_400=False,
+        )
+        normal_fetch.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "exception,error_type",
+        [
+            (
+                url_helper.UrlError("unsupported", code=400),
+                "ReportableErrorUnsupportedImdsApiVersion",
+            ),
+            (
+                url_helper.UrlError("unavailable", code=500),
+                "ReportableErrorImdsUrlError",
+            ),
+            (
+                ValueError("invalid json"),
+                "ReportableErrorImdsMetadataParsingException",
+            ),
+        ],
+    )
+    def test_v1_fetch_errors_are_fatal(
+        self, azure_ds, mocker, exception, error_type
+    ):
+        azure_ds._secrets_provisioning_enabled = True
+        mocker.patch.object(
+            imds,
+            "fetch_metadata_and_raw_with_api_fallback",
+            side_effect=exception,
+        )
+
+        with pytest.raises(getattr(errors, error_type)) as exc_info:
+            azure_ds.get_metadata_from_imds(True)
+
+        if (
+            isinstance(exception, url_helper.UrlError)
+            and exception.code == 400
+        ):
+            assert exc_info.value.reason == (
+                "unsupported IMDS API version=2026-06-23"
+            )
+
     @pytest.mark.parametrize("route_configured_for_imds", [False, True])
     @pytest.mark.parametrize("report_failure", [False, True])
     @pytest.mark.parametrize(

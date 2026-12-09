@@ -136,7 +136,7 @@ def regex_for_http_error(error):
 class TestHeaders:
     default_url = (
         "http://169.254.169.254/metadata/instance?"
-        "api-version=2021-08-01&extended=true"
+        "api-version=2026-06-23&extended=true"
     )
 
     def test_headers_cb(self):
@@ -155,15 +155,40 @@ class TestHeaders:
 class TestFetchMetadataWithApiFallback:
     default_url = (
         "http://169.254.169.254/metadata/instance?"
-        "api-version=2021-08-01&extended=true"
+        "api-version=2026-06-23&extended=true"
     )
     fallback_url = (
-        "http://169.254.169.254/metadata/instance?api-version=2019-06-01"
+        "http://169.254.169.254/metadata/instance?api-version=2021-08-01"
     )
 
     # Early versions of responses do not appreciate the parameters...
     base_url = "http://169.254.169.254/metadata/instance"
     timeout = 30
+
+    def test_preserves_exact_raw_response(self, mock_requests):
+        raw = b'{\n "compute": {"name": "\\u0061"}, "extended": {} \n}'
+        mock_requests.add(responses.GET, self.base_url, body=raw, status=200)
+
+        fetched, parsed = imds.fetch_metadata_and_raw_with_api_fallback(
+            retry_deadline=60.0, fallback_on_400=False
+        )
+
+        assert fetched == raw
+        assert parsed == {"compute": {"name": "a"}, "extended": {}}
+        assert mock_requests.calls[0].request.url == (
+            self.base_url + "?api-version=2026-06-23&extended=true"
+        )
+
+    def test_cvm_does_not_fall_back_on_400(self, mock_requests):
+        mock_requests.add(responses.GET, self.base_url, status=400)
+
+        with pytest.raises(UrlError) as exc_info:
+            imds.fetch_metadata_and_raw_with_api_fallback(
+                retry_deadline=60.0, fallback_on_400=False
+            )
+
+        assert exc_info.value.code == 400
+        assert len(mock_requests.calls) == 1
 
     @pytest.mark.parametrize("retry_deadline", [0.0, 1.0, 60.0])
     def test_basic(
@@ -275,7 +300,7 @@ class TestFetchMetadataWithApiFallback:
             (
                 LOG_PATH,
                 logging.WARNING,
-                "Falling back to IMDS api-version: 2019-06-01",
+                "Falling back to IMDS api-version: 2021-08-01",
             ),
             (
                 "cloudinit.url_helper",
@@ -418,7 +443,7 @@ class TestFetchMetadataWithApiFallback:
             (
                 LOG_PATH,
                 logging.WARNING,
-                "Falling back to IMDS api-version: 2019-06-01",
+                "Falling back to IMDS api-version: 2021-08-01",
             ),
             (
                 "cloudinit.url_helper",

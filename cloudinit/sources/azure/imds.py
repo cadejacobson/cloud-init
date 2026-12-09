@@ -5,7 +5,7 @@
 import logging
 import uuid
 from time import monotonic
-from typing import Dict, Optional, Type, Union
+from typing import Dict, Optional, Tuple, Type, Union
 
 import requests
 
@@ -16,6 +16,7 @@ from cloudinit.url_helper import UrlError, readurl
 LOG = logging.getLogger(__name__)
 
 IMDS_URL = "http://169.254.169.254/metadata"
+IMDS_API_VERSION = "2026-06-23"
 
 
 def headers_cb(_url):
@@ -159,8 +160,8 @@ def _fetch_metadata(
     url: str,
     *,
     retry_handler: ReadUrlRetryHandler,
-) -> Dict:
-    """Fetch IMDS metadata.
+) -> Tuple[bytes, Dict]:
+    """Fetch IMDS metadata, returning exact raw bytes and the parsed dict.
 
     :param url: url to fetch.
     :param retry_deadline: time()-based deadline to retry until.
@@ -171,7 +172,7 @@ def _fetch_metadata(
     metadata = _fetch_url(url, retry_handler=retry_handler)
 
     try:
-        return util.load_json(metadata.decode("utf-8"))
+        return metadata, util.load_json(metadata.decode("utf-8"))
     except ValueError as error:
         report_diagnostic_event(
             "Failed to parse metadata from IMDS: %s" % error,
@@ -180,12 +181,17 @@ def _fetch_metadata(
         raise
 
 
-def fetch_metadata_with_api_fallback(
-    retry_deadline: float, max_connection_errors: Optional[int] = None
-) -> Dict:
-    """Fetch extended metadata, falling back to non-extended as required.
+def fetch_metadata_and_raw_with_api_fallback(
+    retry_deadline: float,
+    max_connection_errors: Optional[int] = None,
+    *,
+    fallback_on_400: bool = True,
+) -> Tuple[bytes, Dict]:
+    """Fetch extended metadata, preserving the original response bytes.
 
     :param retry_deadline: time()-based deadline to retry until.
+    :param fallback_on_400: allow the legacy API on HTTP 400. Disable on
+        the v1 secrets path, which requires extended metadata.
 
     :raises UrlError: on error fetching metadata.
     :raises ValueError: on error parsing metadata.
@@ -195,21 +201,39 @@ def fetch_metadata_with_api_fallback(
         retry_deadline=retry_deadline,
     )
     try:
-        url = IMDS_URL + "/instance?api-version=2021-08-01&extended=true"
+        url = (
+            IMDS_URL
+            + f"/instance?api-version={IMDS_API_VERSION}&extended=true"
+        )
         return _fetch_metadata(url, retry_handler=retry_handler)
     except UrlError as error:
-        if error.code == 400:
+        if error.code == 400 and fallback_on_400:
             report_diagnostic_event(
-                "Falling back to IMDS api-version: 2019-06-01",
+                "Falling back to IMDS api-version: 2021-08-01",
                 logger_func=LOG.warning,
             )
             retry_handler = ReadUrlRetryHandler(
                 max_connection_errors=max_connection_errors,
                 retry_deadline=retry_deadline,
             )
-            url = IMDS_URL + "/instance?api-version=2019-06-01"
+            url = IMDS_URL + "/instance?api-version=2021-08-01"
             return _fetch_metadata(url, retry_handler=retry_handler)
         raise
+
+
+def fetch_metadata_with_api_fallback(
+    retry_deadline: float, max_connection_errors: Optional[int] = None
+) -> Dict:
+    """Fetch extended metadata, falling back on HTTP 400.
+
+    :raises UrlError: on error fetching metadata.
+    :raises ValueError: on error parsing metadata.
+    """
+    _raw, metadata = fetch_metadata_and_raw_with_api_fallback(
+        retry_deadline=retry_deadline,
+        max_connection_errors=max_connection_errors,
+    )
+    return metadata
 
 
 def fetch_reprovision_data() -> bytes:
