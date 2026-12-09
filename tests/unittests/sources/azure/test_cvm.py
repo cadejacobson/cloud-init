@@ -223,3 +223,33 @@ class TestSecretsProvisioningTool:
     def test_tool_present(self, path):
         with mock.patch.object(cvm.subp, "which", return_value=path):
             assert cvm.is_tool_present() is (path is not None)
+
+
+class TestUnprotectSecret:
+    def test_success(self, mock_subp):
+        mock_subp.return_value = subp.SubpResult("plaintext", "")
+
+        assert cvm.unprotect_secret("customData", "token") == "plaintext"
+
+        mock_subp.assert_called_once_with(
+            [cvm.SECRETS_TOOL, "unprotect-secret", "--policy", "0"],
+            data="token",
+        )
+
+    @pytest.mark.parametrize("field", ["customData", "adminPassword"])
+    def test_failure_does_not_expose_stdout(self, field, mock_subp):
+        mock_subp.side_effect = subp.ProcessExecutionError(
+            exit_code=1, stdout="plaintext", stderr="decryption failed"
+        )
+
+        with pytest.raises(
+            errors.ReportableErrorSecretDecryptionFailure
+        ) as exc_info:
+            cvm.unprotect_secret(field, "token")
+
+        assert exc_info.value.reason == (
+            "failure to decrypt ovf-env.xml field=%s" % field
+        )
+        assert "stdout" not in exc_info.value.supporting_data
+        assert "plaintext" not in str(exc_info.value)
+        assert exc_info.value.__suppress_context__

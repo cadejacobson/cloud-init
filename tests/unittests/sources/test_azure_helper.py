@@ -1,6 +1,7 @@
 # This file is part of cloud-init. See LICENSE file for license information.
 # pylint: disable=attribute-defined-outside-init
 
+import base64
 import os
 import re
 import unittest
@@ -1481,6 +1482,68 @@ class TestGetMetadataGoalStateXMLAndReportFailureToFabric(CiTestCase):
 
 
 class TestOvfEnvXml:
+    def test_decrypts_custom_data_then_password_before_validation(self):
+        decryptor = mock.Mock(side_effect=["aGVsbG8=", "plaintext-password"])
+        ovf = construct_ovf_env(custom_data="token", password="x" * 555)
+
+        parsed = azure_helper.OvfEnvXml.parse_text(ovf, decryptor=decryptor)
+
+        assert parsed.custom_data == b"hello"
+        assert parsed.password == "plaintext-password"
+        assert decryptor.call_args_list == [
+            mock.call("customData", base64.b64encode(b"token").decode()),
+            mock.call("adminPassword", "x" * 555),
+        ]
+
+    @pytest.mark.parametrize(
+        "plaintext,password,expected_error",
+        [
+            ("ABCDE", "pw", errors.ReportableErrorOvfInvalidBase64),
+            (
+                "aGVsbG8=",
+                "x" * 73,
+                errors.ReportableErrorOsProfilePasswordTooLong,
+            ),
+        ],
+    )
+    def test_decrypted_values_are_validated(
+        self, plaintext, password, expected_error
+    ):
+        decryptor = mock.Mock(side_effect=[plaintext, password])
+        ovf = construct_ovf_env(custom_data="token", password="token")
+
+        with pytest.raises(expected_error):
+            azure_helper.OvfEnvXml.parse_text(ovf, decryptor=decryptor)
+
+    @pytest.mark.parametrize("empty", [None, ""])
+    def test_missing_secrets_are_not_decrypted(self, empty):
+        decryptor = mock.Mock()
+        ovf = construct_ovf_env(custom_data=empty, password=empty)
+
+        parsed = azure_helper.OvfEnvXml.parse_text(ovf, decryptor=decryptor)
+
+        assert parsed.custom_data is None
+        assert parsed.password is None
+        decryptor.assert_not_called()
+
+    @pytest.mark.parametrize("field", ["customData", "adminPassword"])
+    def test_decryption_failure_propagates(self, field):
+        error = errors.ReportableErrorSecretDecryptionFailure(
+            field=field,
+            exception=azure_helper.subp.ProcessExecutionError(exit_code=1),
+        )
+        decryptor = mock.Mock(
+            side_effect=[error] if field == "customData" else ["", error]
+        )
+        ovf = construct_ovf_env(custom_data="token", password="token")
+
+        with pytest.raises(
+            errors.ReportableErrorSecretDecryptionFailure
+        ) as exc_info:
+            azure_helper.OvfEnvXml.parse_text(ovf, decryptor=decryptor)
+
+        assert exc_info.value is error
+
     @pytest.mark.parametrize(
         "ovf,expected",
         [

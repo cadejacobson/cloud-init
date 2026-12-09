@@ -989,9 +989,15 @@ class OvfEnvXml:
         return self.__dict__ == other.__dict__
 
     @classmethod
-    def parse_text(cls, ovf_env_xml: str) -> "OvfEnvXml":
+    def parse_text(
+        cls,
+        ovf_env_xml: str,
+        decryptor: Optional[Callable[[str, str], str]] = None,
+    ) -> "OvfEnvXml":
         """Parser for ovf-env.xml data.
 
+        :param decryptor: optional (field, token) callable to decrypt secrets
+            before validating their plaintext values.
         :raises NonAzureDataSource: if XML is not in Azure's format.
         :raises errors.ReportableErrorOvfParsingException: if XML is
                 unparsable or invalid.
@@ -1008,7 +1014,7 @@ class OvfEnvXml:
             )
 
         instance = OvfEnvXml()
-        instance._parse_linux_configuration_set_section(root)
+        instance._parse_linux_configuration_set_section(root, decryptor)
         instance._parse_platform_settings_section(root)
 
         return instance
@@ -1042,7 +1048,6 @@ class OvfEnvXml:
         node,
         name: str,
         required: bool,
-        decode_base64: bool = False,
         parse_bool: bool = False,
         default=None,
     ):
@@ -1065,22 +1070,16 @@ class OvfEnvXml:
         if value is None:
             value = default
 
-        if decode_base64 and value is not None:
-            try:
-                value = base64.b64decode(value)
-            except binascii.Error as error:
-                raise errors.ReportableErrorOvfInvalidBase64(
-                    field=name,
-                    error=error,
-                    length=len(value),
-                ) from error
-
         if parse_bool:
             value = util.translate_bool(value)
 
         return value
 
-    def _parse_linux_configuration_set_section(self, root):
+    def _parse_linux_configuration_set_section(
+        self,
+        root,
+        decryptor: Optional[Callable[[str, str], str]] = None,
+    ):
         provisioning_section = self._find(
             root, "ProvisioningSection", required=True
         )
@@ -1090,18 +1089,28 @@ class OvfEnvXml:
             required=True,
         )
 
-        self.custom_data = self._parse_property(
+        custom_data = self._parse_property(
             config_set,
             "CustomData",
-            decode_base64=True,
             required=False,
         )
+        if custom_data is not None:
+            if decryptor is not None:
+                custom_data = decryptor("customData", custom_data)
+            try:
+                self.custom_data = base64.b64decode(custom_data)
+            except binascii.Error as error:
+                raise errors.ReportableErrorOvfInvalidBase64(
+                    field="CustomData", error=error, length=len(custom_data)
+                ) from error
         self.username = self._parse_property(
             config_set, "UserName", required=True
         )
         self.password = self._parse_property(
             config_set, "UserPassword", required=False
         )
+        if self.password is not None and decryptor is not None:
+            self.password = decryptor("adminPassword", self.password)
         if (
             self.password is not None
             and len(self.password) > errors.MAX_PASSWORD_LENGTH

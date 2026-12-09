@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET  # nosec B405
 from enum import Enum
 from pathlib import Path
 from time import monotonic, sleep, time
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import requests
 
@@ -687,20 +687,29 @@ class DataSourceAzure(sources.DataSource):
         files = {}
 
         for src in list_possible_azure_ds(self.seed_dir, ddir):
+            # Cached OVF already contains plaintext, not encrypted tokens.
+            decryptor = (
+                cvm.unprotect_secret
+                if self._secrets_provisioning_enabled and src != ddir
+                else None
+            )
+            mount_data = {"data": decryptor} if decryptor is not None else {}
             try:
                 if src.startswith("/dev/"):
                     if util.is_FreeBSD():
                         md, userdata_raw, cfg, files = util.mount_cb(
-                            src, load_azure_ds_dir, mtype="udf"
+                            src, load_azure_ds_dir, mtype="udf", **mount_data
                         )
                     else:
                         md, userdata_raw, cfg, files = util.mount_cb(
-                            src, load_azure_ds_dir
+                            src, load_azure_ds_dir, **mount_data
                         )
                     # save the device for ejection later
                     self._iso_dev = src
                 else:
-                    md, userdata_raw, cfg, files = load_azure_ds_dir(src)
+                    md, userdata_raw, cfg, files = load_azure_ds_dir(
+                        src, decryptor=decryptor
+                    )
 
                 ovf_source = src
                 report_diagnostic_event(
@@ -1549,7 +1558,14 @@ class DataSourceAzure(sources.DataSource):
             description="read azure ovf during reprovisioning",
             parent=azure_ds_reporter,
         ):
-            md, ud, cfg = read_azure_ovf(contents)
+            decryptor = (
+                cvm.unprotect_secret
+                if self._secrets_provisioning_enabled
+                else None
+            )
+            md, ud, cfg = read_azure_ovf(contents, decryptor=decryptor)
+            if decryptor is not None:
+                contents = _persist_decrypted_custom_data(contents, ud)
             return (md, ud, cfg, {"ovf-env.xml": contents})
 
     @azure_ds_telemetry_reporter
@@ -1925,17 +1941,21 @@ def write_files(datadir, files, dirmode=None):
 
 
 @azure_ds_telemetry_reporter
-def read_azure_ovf(contents):
+def read_azure_ovf(
+    contents: str,
+    decryptor: Optional[Callable[[str, str], str]] = None,
+) -> Tuple[Dict[str, Any], Union[bytes, str], Dict[str, Any]]:
     """Parse OVF XML contents.
 
+    :param decryptor: optional (field, token) callable for encrypted secrets.
     :return: Tuple of metadata, configuration, userdata dicts.
 
     :raises NonAzureDataSource: if XML is not in Azure's format.
     :raises errors.ReportableError: if XML is unparsable or invalid.
     """
-    ovf_env = OvfEnvXml.parse_text(contents)
+    ovf_env = OvfEnvXml.parse_text(contents, decryptor=decryptor)
     md: Dict[str, Any] = {}
-    cfg = {}
+    cfg: Dict[str, Any] = {}
     ud = ovf_env.custom_data or ""
 
     if ovf_env.hostname:
@@ -1949,7 +1969,7 @@ def read_azure_ovf(contents):
     elif ovf_env.password:
         cfg["ssh_pwauth"] = True
 
-    defuser = {}
+    defuser: Dict[str, Any] = {}
     if ovf_env.username:
         defuser["name"] = ovf_env.username
     if ovf_env.password:
@@ -1978,6 +1998,20 @@ def read_azure_ovf(contents):
         logger_func=LOG.info,
     )
     return (md, ud, cfg)
+
+
+def _persist_decrypted_custom_data(
+    contents: bytes, userdata: Union[bytes, str]
+) -> bytes:
+    """Cache plaintext CustomData so reboot does not decrypt it again."""
+    root = ET.fromstring(contents)  # nosec B314
+    element = root.find(".//wa:CustomData", OvfEnvXml.NAMESPACES)
+    if element is None:
+        return contents
+    if isinstance(userdata, str):
+        userdata = userdata.encode("utf-8")
+    element.text = base64.b64encode(userdata).decode("ascii")
+    return ET.tostring(root)
 
 
 def encrypt_pass(password):
@@ -2033,7 +2067,9 @@ def list_possible_azure_ds(seed, cache_dir):
 
 
 @azure_ds_telemetry_reporter
-def load_azure_ds_dir(source_dir):
+def load_azure_ds_dir(
+    source_dir, decryptor: Optional[Callable[[str, str], str]] = None
+):
     ovf_file = os.path.join(source_dir, "ovf-env.xml")
 
     if not os.path.isfile(ovf_file):
@@ -2042,7 +2078,9 @@ def load_azure_ds_dir(source_dir):
     with open(ovf_file, "rb") as fp:
         contents = fp.read()
 
-    md, ud, cfg = read_azure_ovf(contents)
+    md, ud, cfg = read_azure_ovf(contents, decryptor=decryptor)
+    if decryptor is not None:
+        contents = _persist_decrypted_custom_data(contents, ud)
     return (md, ud, cfg, {"ovf-env.xml": contents})
 
 

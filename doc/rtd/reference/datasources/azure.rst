@@ -93,6 +93,14 @@ normally unless required by the flags above. These checks occur before OVF
 configuration is read, so set the options in system configuration rather
 than the OVF ``dscfg`` entry.
 
+On the v1 path, ``customData`` and ``adminPassword`` are decrypted, in that
+order, by ``azure-protected-secrets-tool unprotect-secret --policy 0``
+before applying OVF configuration. Failed decryption stops provisioning.
+Decrypted CustomData must still be base64-decodable, and passwords must
+not exceed 72 characters, just as on the normal provisioning path.
+Cached OVF contains base64-encoded plaintext CustomData and a redacted
+password; cached fields are not decrypted again on reboot.
+
 
 User data
 =========

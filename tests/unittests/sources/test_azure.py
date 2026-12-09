@@ -2435,6 +2435,10 @@ class TestAzureDemoDataSource:
             self.harness.doCleanups()
             subp.subp = active_subp
 
+    @pytest.fixture
+    def waagent_d(self, get_ds):
+        return self.harness.waagent_d
+
     def test_get_data_reports_required_tool_missing(
         self, get_ds, mock_cvm_is_cvm
     ):
@@ -2454,6 +2458,75 @@ class TestAzureDemoDataSource:
 
         assert dsrc.get_data() is False
         assert "required azure-protected-secrets-tool not found" in str(
+            self.harness.m_report_failure_to_fabric.call_args
+        )
+
+    @pytest.mark.parametrize("userdata", ["hello", ""])
+    def test_secrets_provisioning_cache_survives_reboot(
+        self, get_ds, mocker, waagent_d, userdata
+    ):
+        mocker.patch.object(
+            dsaz.DataSourceAzure,
+            "_determine_secrets_provisioning",
+            return_value=True,
+        )
+        decrypt = mocker.patch.object(
+            cvm, "unprotect_secret", side_effect=[b64e(userdata), "password"]
+        )
+        dsrc = get_ds(
+            {
+                "ovfcontent": construct_ovf_env(
+                    custom_data="encrypted-token", password="x" * 555
+                ),
+                "sys_cfg": {},
+            }
+        )
+
+        assert dsrc.get_data() is True
+        assert dsrc.userdata_raw == (userdata.encode() if userdata else "")
+        assert decrypt.call_args_list == [
+            mock.call("customData", b64e("encrypted-token")),
+            mock.call("adminPassword", "x" * 555),
+        ]
+        decrypt.reset_mock()
+        mocker.patch.object(
+            dsaz, "list_possible_azure_ds", return_value=iter([waagent_d])
+        )
+
+        assert dsrc.get_data() is True
+        assert dsrc.userdata_raw == (userdata.encode() if userdata else "")
+        decrypt.assert_not_called()
+        cached = Path(waagent_d, "ovf-env.xml").read_text()
+        assert "encrypted-token" not in cached
+        assert "x" * 555 not in cached
+
+    @pytest.mark.parametrize("field", ["customData", "adminPassword"])
+    def test_get_data_reports_decryption_failure(self, get_ds, mocker, field):
+        mocker.patch.object(
+            dsaz.DataSourceAzure,
+            "_determine_secrets_provisioning",
+            return_value=True,
+        )
+        error = errors.ReportableErrorSecretDecryptionFailure(
+            field=field, exception=subp.ProcessExecutionError(exit_code=1)
+        )
+        mocker.patch.object(
+            cvm,
+            "unprotect_secret",
+            side_effect=[error] if field == "customData" else ["", error],
+        )
+        dsrc = get_ds(
+            {
+                "ovfcontent": construct_ovf_env(
+                    custom_data="encrypted-token",
+                    password="encrypted-password",
+                ),
+                "sys_cfg": {},
+            }
+        )
+
+        assert dsrc.get_data() is False
+        assert "failure to decrypt ovf-env.xml field=%s" % field in str(
             self.harness.m_report_failure_to_fabric.call_args
         )
 
